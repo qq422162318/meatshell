@@ -244,6 +244,12 @@ async fn run_local(
         let reader_events = events.clone();
         std::thread::spawn(move || {
             let mut buf = [0u8; 4096];
+            // Stateful decoder, not per-read `from_utf8_lossy`: a multi-byte
+            // char (CJK punctuation / curly quotes are 3 bytes) can be split
+            // across two ConPTY reads, and decoding each chunk standalone turns
+            // the dangling bytes into U+FFFD mojibake. Same reason the SSH,
+            // serial and telnet paths use `TerminalEncoding`.
+            let mut decoder = crate::terminal::TerminalEncoding::new("UTF-8");
             loop {
                 match reader.read(&mut buf) {
                     Ok(0) => {
@@ -253,7 +259,7 @@ async fn run_local(
                         break;
                     }
                     Ok(n) => {
-                        let text = String::from_utf8_lossy(&buf[..n]).into_owned();
+                        let text = decoder.decode(&buf[..n]);
                         if reader_events.send(SessionEvent::Output(text)).is_err() {
                             break;
                         }
@@ -705,5 +711,20 @@ mod tests {
         assert!(WSL_LOGIN_SHELL.contains("getent passwd"));
         assert!(WSL_LOGIN_SHELL.contains("exec \"$shell\" -l"));
         assert!(!WSL_LOGIN_SHELL.contains("fish"));
+    }
+
+    /// The local-shell reader loop must decode with the stateful
+    /// `TerminalEncoding`, not per-read `from_utf8_lossy`: a 3-byte CJK
+    /// punctuation mark split across two ConPTY reads has to reassemble instead
+    /// of decoding as U+FFFD. Pins the encoding the loop now uses.
+    #[test]
+    fn local_shell_decode_reassembles_char_split_across_reads() {
+        let mut decoder = crate::terminal::TerminalEncoding::new("UTF-8");
+        let full = "中文，标点"; // ，is a 3-byte CJK punctuation mark
+        let bytes = full.as_bytes();
+        let split = 5; // land mid-way through the ，sequence
+        let first = decoder.decode(&bytes[..split]);
+        let second = decoder.decode(&bytes[split..]);
+        assert_eq!(format!("{first}{second}"), full);
     }
 }
