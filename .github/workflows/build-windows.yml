@@ -1,0 +1,39 @@
+# Build the Windows x86_64 binary only, on demand.
+#
+# Lighter alternative to release.yml for quick smoke builds: single platform,
+# no installer (MSI), no Release — the exe is uploaded as a workflow artifact.
+# Trigger from the Actions tab (Run workflow) or with `gh workflow run`.
+name: build-windows
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: windows-x86_64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-x86_64
+
+      - name: Build (release)
+        run: cargo build --locked --release --target x86_64-pc-windows-msvc
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: meatshell-windows-x86_64
+          path: target/x86_64-pc-windows-msvc/release/meatshell.exe
+          if-no-files-found: error

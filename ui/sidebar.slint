@@ -102,6 +102,7 @@ component NetGraph inherits VerticalLayout {
             color: Theme.text-secondary;
             font-size: Theme.fs-xs;
             vertical-alignment: center;
+            overflow: elide;
         }
         Text {                              // ↓ download (blue)
             text: "\u{E5DB}";
@@ -115,6 +116,7 @@ component NetGraph inherits VerticalLayout {
             color: Theme.text-secondary;
             font-size: Theme.fs-xs;
             vertical-alignment: center;
+            overflow: elide;
         }
         Rectangle { horizontal-stretch: 1; } // spacer pushes selector to the right
 
@@ -637,7 +639,6 @@ export component Sidebar inherits Rectangle {
             VerticalLayout {
                 alignment: start;
                 spacing: 8px;
-                min-width: 200px;
                 StatusBlock {
                     conn-state: root.conn-state;
                     connection-state: root.connection-state;
@@ -659,7 +660,9 @@ export component Sidebar inherits Rectangle {
             }
             Rectangle { width: 1px; background: Theme.border-subtle; }
             NetBlock {
-                min-width: 220px;
+                // No hard min-width: with the panel docked narrow, a 220px floor
+                // pushed the net readout / DiskBlock past the card's clip edge.
+                // NetBlock's inner text elides instead, so it shrinks gracefully.
                 net-top-up: root.net-top-up; net-top-down: root.net-top-down; net-top-history: root.net-top-history;
                 net-show-selector: root.net-show-selector; net-ifaces: root.net-ifaces; net-selected: root.net-selected;
                 net-bot-up: root.net-bot-up; net-bot-down: root.net-bot-down; net-bot-history: root.net-bot-history;

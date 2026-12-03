@@ -776,11 +776,13 @@ impl TermBuffer {
         // a raw replay stream for resize reflow. Drop both sides of that history,
         // including when the CSI sequence was split across SSH reads (#319).
         //
-        // Only the new bytes (plus the last 3 retained ones, for a split
-        // sequence) can contain a new erase sequence. Scanning the whole retained
-        // stream instead cost a 2 MiB memmove + scan per chunk, which
-        // dominated ingest during log floods.
-        let carry = self.raw.len().min(3);
+        // Only the new bytes (plus a few retained ones, for a split sequence) can
+        // contain a new erase sequence. Scanning the whole retained stream instead
+        // cost a 2 MiB memmove + scan per chunk, which dominated ingest during log
+        // floods. 8 retained bytes comfortably cover a 4-byte `\x1b[2J`/`\x1b[3J`
+        // split across reads no matter where the boundary falls; a 3-byte carry
+        // could miss one and leave stale history at the top after a clear.
+        let carry = self.raw.len().min(8);
         let window_start = self.raw.len() - carry;
         let erase_saved_through = {
             let mut probe = Vec::with_capacity(carry + bytes.len());

@@ -348,6 +348,37 @@ fn inline_tui_insert_before_keeps_live_view_at_bottom() {
     }
 }
 
+#[test]
+fn full_screen_repaint_that_moves_prompt_down_does_not_duplicate_history() {
+    // A TUI like Claude Code repaints the whole screen and draws the same prompt
+    // *lower*, leaving blank rows above. The common block between the previous
+    // and current frame matches mid-screen, not at the old bottom, so it is a
+    // repaint rather than a scroll: pushing the rows above the match into
+    // history would duplicate content that is still on the live screen (the
+    // "same text twice with a blank gap" bug). Only a real upward scroll — where
+    // the matched block is a suffix of the previous frame — may capture history.
+    let mut b = make_buf(6, 24, &[], &[], 0);
+    // Frame 1: a banner line and a prompt near the top.
+    let _ = b.ingest(b"\x1b[1;1Hbanner line\r\n$ prompt");
+    let _ = b.render();
+    b.prev.clear();
+    let _ = b.ingest(b"banner line\r\n$ prompt");
+    let _ = b.render();
+    let history_before = b.history.len();
+    // Repaint: same banner + prompt now drawn lower (blank rows above). This is
+    // how a full-screen TUI re-renders after printing a block of output.
+    let _ = b.ingest(b"\x1b[2J\x1b[1;1H\r\n\r\n\r\nbanner line\r\n$ prompt");
+    let _ = b.render();
+    assert_eq!(
+        b.history.len(),
+        history_before,
+        "a repaint that moves the prompt down must not push on-screen rows into history"
+    );
+    let shown: Vec<String> = b.displayed_text.iter().map(|r| r.trim_end().to_string()).collect();
+    let banner_copies = shown.iter().filter(|r| r.contains("banner line")).count();
+    assert_eq!(banner_copies, 1, "banner appears once, not duplicated: {shown:?}");
+}
+
 // ---- Find navigation and tab-menu session logs (#535) ----------------------
 
 #[test]

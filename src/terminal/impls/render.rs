@@ -185,7 +185,17 @@ pub(crate) fn detect_scroll(previous: &[Line], current: &[Line]) -> usize {
         {
             length += 1;
         }
-        if length > best_length {
+        // Only treat the match as a scroll when the common block is a *suffix*
+        // of `previous` (i.e. it ends at the old bottom). That is the signature
+        // of real upward scrolling: the top `shift` rows left and the rest slid
+        // up, with new rows optionally appended at the bottom of `current`.
+        // A full-screen repaint that draws the same prompt *lower* (Claude Code
+        // and other TUIs re-render with blank rows above) also matches in the
+        // middle, but its block is not anchored to the old bottom; capturing
+        // those rows duplicated on-screen content into history (the "same text
+        // twice with a blank gap" bug). Rejecting non-suffix matches keeps them
+        // live-only. New bottom rows are fine — hence no `current` constraint.
+        if length > best_length && shift + length == previous.len() {
             best_length = length;
             best_shift = shift;
         }

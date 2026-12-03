@@ -248,14 +248,20 @@ windows = { version = "0.58", features = [
 
 [profile.release]
 opt-level = 3
-lto = "thin"
-codegen-units = 1
+# Same low-peak-memory linking stance as [profile.dev]: no LTO and wide
+# codegen-units keep the linker's memory bounded on 8GB-RAM Windows boxes,
+# at the cost of a larger binary and slightly lower runtime perf (#8GB-dev-link-memory).
+lto = false
+codegen-units = 16
 strip = "symbols"
 panic = "abort"
 
 [profile.dev]
 opt-level = 0
-debug = 1
+# line-tables-only + wide codegen-units keep the linker's peak memory low on
+# 8GB-RAM Windows boxes; no external linker needed (#8GB-dev-link-memory).
+debug = "line-tables-only"
+codegen-units = 16
 
 [profile.dev.package."*"]
 opt-level = 1
