@@ -224,9 +224,13 @@ async fn run_local(
         .spawn_command(cmd)
         .with_context(|| format!("failed to start local terminal: {program}"))?;
     drop(pair.slave);
-    let _shell_pid = child
-        .process_id()
-        .map(|pid| ShellPidGuard::register(&tab_id, pid));
+    // Capture the child's pid before `child` moves into the Arc below. On
+    // Windows we need it to deliver a real console interrupt (see
+    // `send_ctrl_c_windows`): ConPTY turns a raw 0x03 byte into an ordinary
+    // input record, not a CTRL_C_EVENT, so a TUI reading raw input (claude,
+    // …) never sees an interrupt and Ctrl+C can't exit it.
+    let child_pid = child.process_id();
+    let _shell_pid = child_pid.map(|pid| ShellPidGuard::register(&tab_id, pid));
 
     let mut reader = pair.master.try_clone_reader().context("local pty reader")?;
     let writer = pair.master.take_writer().context("local pty writer")?;
@@ -280,6 +284,12 @@ async fn run_local(
         match cmd {
             SessionCommand::RawInput(bytes) => {
                 tracing::debug!("local pty write len={} bytes", bytes.len());
+                // A TUI that reads raw console input (claude, …) doesn't get an
+                // interrupt from the bare 0x03 byte ConPTY turns that byte into:
+                // deliver a real CTRL_C_EVENT alongside it on Windows.
+                if bytes.contains(&0x03) {
+                    send_ctrl_c_windows(child_pid);
+                }
                 let mut guard = writer.lock().unwrap();
                 if guard.write_all(&bytes).and_then(|_| guard.flush()).is_err() {
                     let _ = events.send(SessionEvent::Closed(t("写入失败", "write failed").into()));
@@ -648,6 +658,37 @@ mod unix_tests {
         session.local_command.clear();
         assert!(local_program(&session).1.is_empty());
     }
+}
+
+/// Deliver a real console interrupt to the local shell's child on Windows.
+///
+/// Writing the 0x03 byte to the ConPTY master is enough for a program that
+/// reads cooked line input (a bare PowerShell prompt translates it itself), but
+/// a full-screen TUI that reads raw console input records — `claude`, and other
+/// Node/Ink CLIs — never turns that byte into a Ctrl+C. `GenerateConsoleCtrlEvent`
+/// posts a genuine CTRL_C_EVENT to the child, which is what those programs
+/// actually wait for. Best-effort: if the attach or the signal fails (child
+/// already exiting, no console to attach to) we just fall back to the plain
+/// 0x03 byte that the caller writes regardless.
+#[cfg(windows)]
+fn send_ctrl_c_windows(child_pid: Option<u32>) -> bool {
+    use windows::Win32::System::Console::{
+        AttachConsole, FreeConsole, GenerateConsoleCtrlEvent, CTRL_C_EVENT,
+    };
+
+    let Some(pid) = child_pid else {
+        return false;
+    };
+    // Attach to the child's console so the event is addressed to it, not to us;
+    // a GUI process has no console of its own, so detach again afterwards.
+    if unsafe { AttachConsole(pid.into()) }.is_err() {
+        return false;
+    }
+    let delivered = unsafe { GenerateConsoleCtrlEvent(CTRL_C_EVENT, pid) }.is_ok();
+    unsafe {
+        let _ = FreeConsole();
+    }
+    delivered
 }
 
 #[cfg(all(test, windows))]
